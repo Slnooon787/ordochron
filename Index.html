@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OrdoChron</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="apple-mobile-web-app-title" content="OrdoChron">
+  <meta name="theme-color" content="#f6f4fa">
+  <style>
+    body { margin:0; padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); background:#f6f4fa; color:#2b2436; font-family:-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif; }
+    main { max-width:480px; margin:0 auto; }
+    input, button { box-sizing:border-box; width:100%; min-height:44px; margin:4px 0 10px; font-size:16px; border-radius:10px; border:1px solid #c9c0d6; padding:0 10px; background:#fff; color:inherit; }
+    button { background:#493b5a; border-color:#493b5a; color:#fff; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>OrdoChron 接続テスト</h1>
+  <p id="mode"></p>
+  <details id="settings"><summary>設定（最初に1回）</summary>
+    <label>クライアントID<input id="client" autocomplete="off" autocapitalize="off"></label>
+    <label>API実行可能ファイルのデプロイID<input id="deploy" autocomplete="off" autocapitalize="off"></label>
+    <button id="save" type="button">設定を保存</button>
+    <p>このページのURL（Google Cloudに登録する値）：<br><code id="here"></code></p>
+  </details>
+  <button id="popup" type="button">テスト1：ログイン（別ウィンドウ）</button>
+  <button id="redirect" type="button">テスト2：ログイン（画面移動）</button>
+  <button id="read" type="button">今日の予定を読む</button>
+  <pre id="out" role="status"></pre>
+</main>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+(function () {
+  // appsscript.json の oauthScopes と同じ並び
+  var SCOPES = ['calendar.readonly', 'calendar.events', 'spreadsheets', 'script.scriptapp']
+    .map(function (s) { return 'https://www.googleapis.com/auth/' + s; }).join(' ');
+  var $ = function (id) { return document.getElementById(id); };
+  var here = location.origin + location.pathname.replace(/index\.html$/, '');
+  var token = '', expires = 0;
+  function say(text) { $('out').textContent = text; }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } }
+  function setToken(value, seconds) {
+    token = value;
+    expires = Date.now() + Number(seconds || 3600) * 1000;
+    try { sessionStorage.setItem('ordo.token', JSON.stringify([token, expires])); } catch (e) {}
+    say('ログインできました。「今日の予定を読む」を押してください。');
+  }
+  $('here').textContent = here;
+  $('mode').textContent = (navigator.standalone || matchMedia('(display-mode: standalone)').matches)
+    ? '起動方法：ホーム画面（独立画面）' : '起動方法：ブラウザ';
+  $('client').value = store('ordo.client');
+  $('deploy').value = store('ordo.deploy');
+  $('settings').open = !$('client').value;
+  $('save').onclick = function () {
+    store('ordo.client', $('client').value.trim());
+    store('ordo.deploy', $('deploy').value.trim());
+    say('設定を保存しました。');
+  };
+  function clientId() {
+    var id = $('client').value.trim();
+    if (!id) say('先に設定を入力してください。');
+    return id;
+  }
+
+  $('popup').onclick = function () {
+    if (!clientId()) return;
+    if (!window.google || !google.accounts) { say('Googleの部品を読み込めていません。通信を確認して開き直してください。'); return; }
+    say('ログイン画面を開いています…');
+    google.accounts.oauth2.initTokenClient({
+      client_id: clientId(), scope: SCOPES,
+      callback: function (r) { if (r.access_token) setToken(r.access_token, r.expires_in); else say('失敗: ' + r.error); },
+      error_callback: function (e) { say('テスト1は失敗: ' + e.type); }
+    }).requestAccessToken();
+  };
+
+  $('redirect').onclick = function () {
+    if (!clientId()) return;
+    var state = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16); }).join('');
+    store('ordo.state', state);
+    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+      client_id: clientId(), redirect_uri: here, response_type: 'token', scope: SCOPES, state: state });
+  };
+
+  $('read').onclick = function () {
+    var id = $('deploy').value.trim();
+    if (!id) { say('デプロイIDを入力してください。'); return; }
+    if (!token || Date.now() > expires) { say('先にログインしてください。'); return; }
+    say('読み込み中…');
+    var today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    fetch('https://script.googleapis.com/v1/scripts/' + encodeURIComponent(id) + ':run', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ function: 'getDayData', parameters: [today] })
+    }).then(function (res) {
+      return res.json().then(function (body) {
+        if (body.error) {
+          var d = body.error.details && body.error.details[0];
+          throw new Error(res.status + ' ' + ((d && d.errorMessage) || body.error.message));
+        }
+        var events = body.response.result.events;
+        say('成功：' + today + ' の予定 ' + events.length + '件\n' + events.map(function (e) {
+          function t(m) { return ('0' + Math.floor(((m % 1440) + 1440) % 1440 / 60)).slice(-2) + ':' + ('0' + ((m % 60) + 60) % 60).slice(-2); }
+          return (e.allDay ? '終日' : t(e.start) + '〜' + t(e.end)) + ' ' + e.title;
+        }).join('\n'));
+      });
+    }).catch(function (e) { say('失敗: ' + e.message); });
+  };
+
+  // テスト2の戻り
+  var hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has('access_token') || hash.has('error')) {
+    history.replaceState(null, '', location.pathname);
+    if (hash.get('state') !== store('ordo.state')) say('テスト2は失敗: 戻り先で確認用の値が一致しません。');
+    else if (hash.has('error')) say('テスト2は失敗: ' + hash.get('error'));
+    else setToken(hash.get('access_token'), hash.get('expires_in'));
+  } else {
+    try { var saved = JSON.parse(sessionStorage.getItem('ordo.token')); if (saved) { token = saved[0]; expires = saved[1]; } } catch (e) {}
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
+</script>
+</body>
+</html>

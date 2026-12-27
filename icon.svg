@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#E7E1F0"/></linearGradient></defs>
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g transform="translate(512 512) scale(1.22) translate(-512 -512)" fill="none" stroke-linecap="round">
+<path d="M 526.6540677480243 232.38373026871932 A 280 280 0 0 1 791.3179340727509 492.46818735164493" stroke="#89799D" stroke-width="20"/>
+<path d="M 790.9345154656887 536.4036079693443 A 280 280 0 0 1 531.5318126483551 791.3179340727509" stroke="#89799D" stroke-width="20"/>
+<path d="M 487.5963920306557 790.9345154656887 A 280 280 0 0 1 232.6820659272492 531.5318126483552" stroke="#89799D" stroke-width="20"/>
+<path d="M 233.06548453431122 487.59639203065575 A 280 280 0 0 1 492.4681873516448 232.6820659272492" stroke="#B68D67" stroke-width="20"/>
+<path d="M 425 439 L 512 505" stroke="#493B5A" stroke-width="28"/>
+<path d="M 512 505 L 628 376" stroke="#493B5A" stroke-width="28"/>
+<path d="M 756 512 L 738 512" stroke="#A696B2" stroke-width="12"/>
+<path d="M 723.3101985234031 634 L 715.5159698893431 629.5" stroke="#A696B2" stroke-width="8"/>
+<path d="M 634 723.310198523403 L 629.5 715.5159698893431" stroke="#A696B2" stroke-width="8"/>
+<path d="M 512 756 L 512 738" stroke="#A696B2" stroke-width="12"/>
+<path d="M 390.00000000000006 723.3101985234031 L 394.50000000000006 715.5159698893431" stroke="#A696B2" stroke-width="8"/>
+<path d="M 300.6898014765969 634 L 308.48403011065693 629.5" stroke="#A696B2" stroke-width="8"/>
+<path d="M 268 512 L 286 512" stroke="#A696B2" stroke-width="12"/>
+<path d="M 300.689801476597 390 L 308.48403011065693 394.5" stroke="#A696B2" stroke-width="8"/>
+<path d="M 389.9999999999999 300.68980147659704 L 394.4999999999999 308.48403011065693" stroke="#A696B2" stroke-width="8"/>
+<path d="M 511.99999999999994 268 L 511.99999999999994 286" stroke="#A696B2" stroke-width="12"/>
+<path d="M 634 300.689801476597 L 629.5 308.48403011065693" stroke="#A696B2" stroke-width="8"/>
+<path d="M 723.310198523403 389.9999999999999 L 715.5159698893431 394.4999999999999" stroke="#A696B2" stroke-width="8"/>
+<path d="M 426 579 L 426 579" stroke="#9B83AD" stroke-width="14"/>
+<path d="M 456 579 L 604 579" stroke="#9B83AD" stroke-width="14"/>
+<path d="M 426 623 L 426 623" stroke="#9B83AD" stroke-width="14"/>
+<path d="M 456 623 L 565 623" stroke="#9B83AD" stroke-width="14"/>
+</g></svg>
