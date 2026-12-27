@@ -3,7 +3,7 @@
  * 画面(app.js)の google.script.run をここで置き換える。
  */
 (function () {
-  var SCOPES = ['calendar.readonly', 'calendar.events', 'spreadsheets', 'script.scriptapp']
+  var SCOPES = ['calendar.readonly', 'calendar.events', 'spreadsheets', 'script.scriptapp', 'script.external_request']
     .map(function (s) { return 'https://www.googleapis.com/auth/' + s; }).join(' ');
   var $ = function (id) { return document.getElementById(id); };
   var here = location.origin + location.pathname.replace(/index\.html$/, '');
