@@ -1,6 +1,6 @@
 // 画面の部品だけを端末に保存する。予定データやログイン情報は保存しない
-const CACHE = 'ordochron-shell-v1';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'ordochron-shell-v2';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'net.js', 'app.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
