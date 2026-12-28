@@ -8,13 +8,9 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <meta name="apple-mobile-web-app-title" content="OrdoChron">
-  <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5efe0">
 <style>
-  :root { --bg:#f6f6f4; --card:#fff; --text:#1d1d1f; --sub:#6b6b70; --line:#d8d8d4; --track:#e9e9e5; --now:#d92d20; --accent:#1d4ed8; --danger:#b91c1c; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#111214; --card:#1c1d20; --text:#f2f2f3; --sub:#a0a0a6; --line:#3a3b40; --track:#27282c; --now:#ff6b5e; --accent:#3b6fe0; --danger:#f87171; }
-  }
+  :root { color-scheme:light; --bg:#f5efe0; --card:#fbf6ea; --text:#1f2a44; --sub:#4a5268; --line:#c9b487; --track:#ece2c8; --gold:#8a6d2b; --now:#b4231a; --accent:#6e1f2f; --danger:#9b1c1c; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",sans-serif; }
@@ -59,50 +55,98 @@
   #netMsg { color:var(--danger); margin:4px 0; }
   #conflicts li { border:1px solid var(--danger); border-radius:10px; padding:8px; margin:6px 0; overflow-wrap:anywhere; }
   #conflicts p { margin:4px 0; }
+  body { font-family:"Hiragino Mincho ProN","Yu Mincho",serif; padding-top:0; padding-bottom:calc(72px + env(safe-area-inset-bottom)); }
+  main { padding:8px 12px 12px; }
+  #top { display:flex; justify-content:space-between; align-items:center; max-width:920px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 8px) 12px 6px; border-bottom:3px double var(--gold); }
+  #top h1 { margin:0; font-family:Didot,"Hoefler Text",Georgia,serif; font-size:28px; color:var(--accent); }
+  #syncAll { padding:0 16px; border-radius:22px; }
+  #net { padding:4px 12px 0; }
+  #net p { margin:2px 0; }
+  button.primary { border-color:var(--gold); }
+  #date { text-align:center; margin-bottom:8px; }
+  svg { max-height:52vh; }
+  svg text.arc-label { fill:#fff; font-size:11px; }
+  svg text.leader { font-size:13px; cursor:pointer; }
+  nav { position:fixed; left:0; right:0; bottom:0; display:grid; grid-template-columns:repeat(4,1fr); background:#1f2a44; border-top:3px double var(--gold); padding:4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  nav button { background:transparent; border:0; color:#e8e2d2; font-size:13px; }
+  nav button[aria-current="true"] { color:#e6c877; font-weight:700; }
+  #overlay { z-index:2; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:10px; }
+  .card > button, #taskBody button.primary { width:100%; margin-bottom:6px; }
+  a.button { display:block; text-align:center; padding:10px; border:1px solid var(--line); border-radius:10px; color:var(--text); text-decoration:none; }
+  summary { min-height:44px; line-height:44px; }
+  #taskBody li, #xBody li { padding:8px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+  #taskBody li > span, #taskBody li > small { display:block; }
+  #taskBody .row > button { border-left-width:1px; text-align:center; }
+  #xBody > button { width:100%; margin-bottom:8px; }
+  #dStatus button[aria-pressed="true"] { border:2px solid var(--accent); font-weight:700; }
+  input[type=color] { padding:4px; height:44px; }
 </style>
 </head>
 <body>
+  <header id="top"><h1>OrdoChron</h1><button id="syncAll" type="button" class="primary">すべて同期</button></header>
   <div id="net">
     <p><span id="netState"></span> <button id="login" type="button" class="primary">ログイン</button>
       <button id="sendNow" type="button" hidden>未送信を送る</button></p>
     <p id="netMsg" role="status"></p>
     <ul id="conflicts"></ul>
-    <details id="settings"><summary>接続の設定</summary>
-      <label>クライアントID<input id="client" autocomplete="off" autocapitalize="off"></label>
-      <label>API実行可能ファイルのデプロイID<input id="deploy" autocomplete="off" autocapitalize="off"></label>
-      <p><button id="saveSettings" type="button">設定を保存</button>
-        <button id="login2" type="button">画面移動でログイン</button>
-        <button id="wipe" type="button" class="danger">端末のデータを消去</button></p>
-    </details>
   </div>
   <main>
-    <header>
-      <h1>OrdoChron</h1>
+    <div data-page="home">
+      <input id="date" type="date" aria-label="表示する日付">
       <div class="row">
         <button id="prev" type="button">‹ 前日</button>
         <button id="today" type="button">今日</button>
         <button id="next" type="button">翌日 ›</button>
       </div>
-      <input id="date" type="date" aria-label="表示する日付">
+      <div class="row seg" role="group" aria-label="時計の種類">
+        <button type="button" data-dial="24">24時間</button>
+        <button type="button" data-dial="am">午前12h</button>
+        <button type="button" data-dial="pm">午後12h</button>
+      </div>
       <p id="status" role="status"></p>
-    </header>
-    <div class="layout">
-      <section>
-        <div class="row seg" role="group" aria-label="時計の種類">
-          <button type="button" data-dial="24">24時間</button>
-          <button type="button" data-dial="am">午前12h</button>
-          <button type="button" data-dial="pm">午後12h</button>
-        </div>
-        <svg id="dial" viewBox="-200 -200 400 400" role="img" aria-label="予定の円形時計"></svg>
-        <button id="add" type="button" class="primary" hidden>＋ 予定を追加</button>
-        <button id="syncOpen" type="button" hidden>項目別カレンダーから同期</button>
-      </section>
-      <section>
-        <h2>予定一覧</h2>
-        <ul id="list"></ul>
-      </section>
+      <svg id="dial" viewBox="-215 -190 430 380" role="img" aria-label="予定の円形時計。空いた所をタップすると追加"></svg>
+      <p id="progress" class="note"></p>
+      <button id="add" type="button" class="primary" hidden>＋ 予定を追加</button>
+      <h2>予定一覧</h2>
+      <ul id="list"></ul>
+    </div>
+    <div data-page="tasks" hidden>
+      <h2>やること（自習）</h2>
+      <p id="taskMsg" class="note" role="status"></p>
+      <div id="taskBody"></div>
+    </div>
+    <div data-page="sync" hidden>
+      <h2>同期</h2>
+      <div class="card"><p class="note">大学院・大学・アルバイトなど（元の予定は変えません）</p>
+        <button id="syncOpen" type="button" hidden>項目別カレンダーから同期</button></div>
+      <div class="card"><p class="note">時間割の予定を読み直す</p><button id="reload" type="button">読み直す</button></div>
+      <div class="card"><p class="note">ウィジェット（Scriptableを開いて読み直す）</p><a class="button" href="scriptable:///run/OrdoChron">開く</a></div>
+      <div class="card"><p class="note">Google ToDoとの同期は次の段階で追加します。</p></div>
+      <div class="card"><button id="historyOpen" type="button" hidden>削除の履歴</button></div>
+    </div>
+    <div data-page="settings" hidden>
+      <h2>設定</h2>
+      <div class="card" id="pushBox"></div>
+      <div class="card">
+        <details id="settings"><summary>接続の設定</summary>
+          <label>クライアントID<input id="client" autocomplete="off" autocapitalize="off"></label>
+          <label>API実行可能ファイルのデプロイID<input id="deploy" autocomplete="off" autocapitalize="off"></label>
+          <p><button id="saveSettings" type="button">設定を保存</button>
+            <button id="login2" type="button">画面移動でログイン</button>
+            <button id="wipe" type="button" class="danger">端末のデータを消去</button></p>
+        </details>
+      </div>
+      <div class="card"><label>翌日の表示に切り替える時刻<select id="switchHour"><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option><option value="24">切り替えない</option></select></label></div>
+      <div class="card"><p>予定の色分け</p><div id="colors"></div></div>
     </div>
   </main>
+  <nav>
+    <button type="button" data-tab="home" aria-current="true">ホーム</button>
+    <button type="button" data-tab="tasks">やること</button>
+    <button type="button" data-tab="sync">同期</button>
+    <button type="button" data-tab="settings">設定</button>
+  </nav>
 
   <div id="overlay" hidden>
     <div id="sheet" role="dialog" aria-modal="true">
@@ -110,6 +154,7 @@
         <h2 id="dTitle"></h2>
         <dl id="dBody"></dl>
         <p id="dNote" class="note"></p>
+        <div class="row" id="dStatus" hidden></div>
         <div class="row" id="dActions">
           <button id="edit" type="button" class="primary">編集</button>
           <button id="delete" type="button" class="danger">削除</button>

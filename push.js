@@ -97,7 +97,7 @@
   details.appendChild(summary);
   details.appendChild(box);
   details.appendChild(status);
-  document.getElementById('net').appendChild(details);
+  document.getElementById('pushBox').appendChild(details);
   details.addEventListener('toggle', function () {
     if (details.open && !get('ordo.pushKey')) fetchKey();
   });

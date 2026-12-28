@@ -1,6 +1,6 @@
 (function () {
   var SOURCE = { app: 'アプリ作成', auto: '自動生成', habit: '生活習慣', manual: '既存・手入力' };
-  var COLORS = ['#3366cc', '#c2410c', '#15803d', '#7e22ce', '#be185d', '#0f766e', '#a16207', '#475569'];
+  var COLORS = ['#6e1f2f', '#2f5a46', '#2f3b5c', '#8c6d2b', '#5a3a66', '#1f5c66', '#8a3b2a', '#5b5348'];
   var state = { date: '', tz: 'Asia/Tokyo', data: null, request: 0, dial: '24',
                 selected: null, requestId: '', length: 60, busy: false, attempt: 0, failed: false, flash: '' };
   var $ = function (id) { return document.getElementById(id); };
@@ -8,7 +8,13 @@
   var dial = $('dial');
 
   /* ---- 共通 ---- */
+  function saved(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; }
+  }
+  function keep(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
   function color(name) {
+    var chosen = saved('ordochron.colors', {})[name];
+    if (chosen) return chosen;
     var n = 0;
     for (var i = 0; i < name.length; i++) n = (n * 31 + name.charCodeAt(i)) >>> 0;
     return COLORS[n % COLORS.length];
@@ -76,8 +82,8 @@
   function assignLanes(items, view) {
     var ends = [], min = view.span / 240, last = view.base + view.span;
     items.forEach(function (item) {
-      var from = Math.min(Math.max(view.base, item.event.start), last - min);
-      var to = Math.max(Math.min(last, item.event.end), from + min); // 短い予定も見える幅にする
+      var from = Math.min(Math.max(view.base, item.start), last - min);
+      var to = Math.max(Math.min(last, item.end), from + min); // 短い予定も見える幅にする
       var lane = 0;
       while (ends[lane] > from) lane++;
       ends[lane] = to;
@@ -86,44 +92,92 @@
     return Math.max(1, ends.length);
   }
 
+  /* 切り替え時刻を過ぎた「今日」は、その時刻より前の部分に翌日の予定を表示する */
+  function switchMin() { return saved('ordochron.switch', 18) * 60; }
+  function showsNext() {
+    var now = nowInZone();
+    return state.date === now.date && now.min >= switchMin();
+  }
+  function dayEvents() {
+    var list = state.data ? state.data.events.filter(function (e) { return !e.allDay; })
+      .map(function (e) { return { event: e, start: e.start, end: e.end }; }) : [];
+    if (!showsNext()) return list;
+    var limit = switchMin();
+    list = list.filter(function (i) { return i.end > limit; });
+    list.forEach(function (i) { i.start = Math.max(i.start, limit); });
+    var nextDay = state.next && state.next.date === shiftDate(state.date, 1) ? state.next.events : [];
+    nextDay.forEach(function (e) {
+      if (e.allDay || e.start >= limit || e.end <= 0) return;
+      list.push({ event: e, start: Math.max(0, e.start), end: Math.min(limit, e.end), next: true });
+    });
+    return list;
+  }
+
+  function short_(text, n) { return text.length > n ? text.slice(0, n - 1) + '…' : text; }
+
+  /* 短い予定の名前は円の外に出し、引き出し線でつなぐ。上下が重ならないようにずらす */
+  function leaders(list) {
+    [1, -1].forEach(function (side) {
+      var group = list.filter(function (l) { return (l.from[0] >= 0 ? 1 : -1) === side; })
+        .sort(function (a, b) { return a.y - b.y; });
+      var last = -999;
+      group.forEach(function (l) { l.y = Math.max(l.y, last + 16); last = l.y; });
+      var bottom = 180;
+      for (var i = group.length - 1; i >= 0; i--) { group[i].y = Math.min(group[i].y, bottom); bottom = group[i].y - 16; }
+      group.forEach(function (l) {
+        el('path', { d: 'M' + l.from + 'L' + [side * 137, l.y] + 'h' + side * 5, fill: 'none', stroke: 'var(--gold)' });
+        var text = el('text', { x: side * 145, y: l.y, 'class': 'leader' }, short_(l.event.title, 6));
+        text.style.textAnchor = side > 0 ? 'start' : 'end';
+        text.addEventListener('click', function () { openDetail(l.event); });
+      });
+    });
+  }
+
   function draw() {
     dial.textContent = '';
     var view = range(), twelve = view.span === 720;
-    var R0 = 82, R1 = 162;
+    var R0 = 78, R1 = 126;
+    el('circle', { r: R1 + 6, fill: 'var(--card)', stroke: 'var(--gold)', 'stroke-width': 2 });
     el('circle', { r: (R0 + R1) / 2, fill: 'none', stroke: 'var(--track)', 'stroke-width': R1 - R0 });
+    el('circle', { r: R0 - 2, fill: 'none', stroke: 'var(--gold)', 'stroke-width': 0.7 });
     for (var i = 0; i < view.span / 60; i++) {
       var min = view.base + i * 60;
-      var p = point(min, R1 + 2), q = point(min, R1 + (i % 3 ? 7 : 11));
-      el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: 'var(--sub)' });
-      if (twelve || i % 3 === 0) {
-        var t = point(min, R1 + 24);
-        el('text', { x: t[0], y: t[1], 'font-size': 14 }, String(twelve ? (i || 12) : i));
+      var p = point(min, R1), q = point(min, R1 + (i % 3 ? 3 : 6));
+      el('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: 'var(--gold)' });
+      if (twelve ? i % 3 === 0 : i % 6 === 0) {
+        var t = point(min, R0 - 13);
+        el('text', { x: t[0], y: t[1], 'font-size': 12 }, String(twelve ? (i || 12) : i));
       }
     }
-    var timed = state.data ? state.data.events.filter(function (e) { return !e.allDay; })
-      .sort(function (a, b) { return a.start - b.start || b.end - a.end; }) : [];
-    var items = timed.filter(function (e) { return e.end > view.base && e.start < view.base + view.span; })
-      .map(function (e) { return { event: e }; });
-    var lanes = assignLanes(items, view);
+    var timed = dayEvents().sort(function (a, b) { return a.start - b.start || b.end - a.end; });
+    var items = timed.filter(function (i) { return i.end > view.base && i.start < view.base + view.span; })
+      .map(function (i) { return { event: i.event, start: i.start, end: i.end, next: i.next }; });
+    var lanes = assignLanes(items.map(function (i) {
+      i.ref = i; return i;
+    }), view);
     var width = (R1 - R0) / lanes;
+    var outside = [];
     items.forEach(function (item) {
       var e = item.event;
       var inner = R1 - width * (item.lane + 1), outer = R1 - width * item.lane;
       var arc = el('path', { d: sector(item.from, item.to, inner, outer), fill: color(e.calendar),
-        'class': 'arc', tabindex: 0, role: 'button', 'aria-label': rangeText(e) + ' ' + e.title });
-      if (e.source === 'auto') {
-        arc.setAttribute('stroke-dasharray', '4 2');
-        arc.style.stroke = 'var(--text)';
-      }
+        'class': 'arc', tabindex: 0, role: 'button',
+        'aria-label': (item.next ? '翌日 ' : '') + rangeText(e) + ' ' + e.title });
+      if (item.next) arc.setAttribute('fill-opacity', 0.35);
+      if (e.source === 'auto') arc.setAttribute('stroke-dasharray', '4 2');
       arc.addEventListener('click', function () { openDetail(e); });
       arc.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') openDetail(e); });
-      var max = lanes === 1 ? 7 : 4;
-      if (item.to - item.from >= view.span / 18 && lanes <= 2) {
-        var m = point((item.from + item.to) / 2, (inner + outer) / 2);
-        el('text', { x: m[0], y: m[1], 'class': 'arc-label' },
-           e.title.length > max ? e.title.slice(0, max - 1) + '…' : e.title);
+      var mid = (item.from + item.to) / 2;
+      if (item.to - item.from >= view.span / 12 && lanes === 1) {
+        var m = point(mid, (inner + outer) / 2);
+        var label = el('text', { x: m[0], y: m[1], 'class': 'arc-label' }, short_(e.title, 5));
+        if (item.next) label.style.fill = 'var(--text)';
+      } else {
+        var from = point(mid, outer);
+        outside.push({ event: e, from: from, y: point(mid, R1 + 20)[1] });
       }
     });
+    leaders(outside);
     drawCenter(timed, view);
   }
 
@@ -132,16 +186,18 @@
     var p = state.date.split('-').map(Number);
     var week = '日月火水木金土'.charAt(new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay());
     var half = state.dial === 'am' ? ' 午前' : (state.dial === 'pm' ? ' 午後' : '');
-    el('text', { x: 0, y: -28, 'font-size': 14 }, p[1] + '月' + p[2] + '日（' + week + '）' + half);
+    el('text', { x: 0, y: -24, 'font-size': 12 }, p[1] + '月' + p[2] + '日（' + week + '）' + half);
     if (state.date !== now.date) return;
-    el('text', { x: 0, y: 2, 'font-size': 30, 'font-weight': 700 }, clock(now.min));
-    var current = timed.filter(function (e) { return e.start <= now.min && now.min < e.end; });
+    el('text', { x: 0, y: 2, 'font-size': 26, 'font-weight': 700, fill: 'var(--accent)' }, clock(now.min));
+    if (showsNext()) el('text', { x: 0, y: 40, 'font-size': 9 }, '薄い色は翌日');
+    var current = timed.filter(function (i) { return !i.next && i.start <= now.min && now.min < i.end; })
+      .map(function (i) { return i.event; });
     var name = current.length ? current[0].title : '予定なし';
     if (name.length > 10) name = name.slice(0, 9) + '…';
     if (current.length > 1) name += ' 他' + (current.length - 1);
-    el('text', { x: 0, y: 30, 'font-size': 12 }, name);
+    el('text', { x: 0, y: 24, 'font-size': 11 }, short_(name, 9));
     if (now.min < view.base || now.min >= view.base + view.span) return;
-    var a = point(now.min, 74), b = point(now.min, 172);
+    var a = point(now.min, 72), b = point(now.min, 134);
     el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: 'var(--now)',
       'stroke-width': 3, 'stroke-linecap': 'round', 'pointer-events': 'none' });
   }
@@ -265,7 +321,22 @@
     return Array.prototype.map.call(bytes, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
   }
 
-  function openForm(e) {
+  function tapDial(ev) {
+    if (!state.data || !state.data.canEdit || ev.target.getAttribute('class') === 'arc' ||
+        ev.target.getAttribute('class') === 'leader') return;
+    var m = dial.getScreenCTM();
+    if (!m) return;
+    var p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
+    var r = Math.sqrt(p.x * p.x + p.y * p.y);
+    if (r < 76 || r > 134) return;
+    var view = range();
+    var turn = (Math.atan2(p.x, -p.y) / (2 * Math.PI) + 1) % 1;
+    var min = view.base + Math.floor(turn * view.span / 30) * 30;
+    var date = showsNext() && min < switchMin() ? shiftDate(state.date, 1) : state.date;
+    openForm(null, { date: date, min: min });
+  }
+
+  function openForm(e, at) {
     state.selected = e;
     state.requestId = randomId();
     var now = nowInZone();
@@ -274,6 +345,7 @@
     if (state.date === now.date) startTime = clock(Math.ceil((now.min + 1) / 30) * 30);
     var startDate = state.date;
     if (state.date === now.date && now.min >= 1410) startDate = shiftDate(startDate, 1);
+    if (at) { startDate = at.date; startTime = clock(at.min); }
     var start = toMin(startDate, startTime);
     var value = e || { rawTitle: '', allDay: false, startDate: startDate, startTime: startTime,
                        endDate: dateOf(start + 60), endTime: timeOf(start + 60), category: '', mode: '' };
@@ -291,7 +363,7 @@
     state.length = formLength() > 0 ? formLength() : 60;
     updateForm();
     show('form');
-    if (!e) $('fTitle').focus();
+    if (!e && !at) $('fTitle').focus();
   }
 
   function formStart() { return toMin($('fStartDate').value, $('fStartTime').value); }
@@ -579,26 +651,35 @@
     }, SYNC_WAIT_MS);
   }
 
+  function run(name, input, done) {
+    $('taskMsg').textContent = '送信中…';
+    google.script.run
+      .withSuccessHandler(function (result) { $('taskMsg').textContent = ''; done(result); })
+      .withFailureHandler(function (error) { $('taskMsg').textContent = '失敗しました: ' + error.message; })[name](input);
+  }
   function taskChange(name, input) {
-    send(name, input, $('xMsg'), function () {
-      state.dirty = true; // 閉じるときに進捗を読み直す
+    run(name, input, function () {
       openTasks();
+      if (state.data) loadProgress(state.request);
     });
   }
   function openTasks() {
-    panel('やることリスト（自習）');
-    send('listTasks', null, $('xMsg'), function (tasks) {
-      $('xMsg').textContent = tasks.length ? '' : 'タスクはありません。';
-      var body = $('xBody'), editing = '';
-      var title = node('input', node('label', body, 'タスク名'));
+    run('listTasks', null, function (tasks) {
+      var body = $('taskBody'), editing = '';
+      body.textContent = '';
+      $('taskMsg').textContent = tasks.length ? '' : 'タスクはありません。';
+      var form = node('details', body);
+      node('summary', form, '＋ タスクを追加');
+      var title = node('input', node('label', form, 'タスク名'));
       title.maxLength = 300;
-      var due = node('input', node('label', body, '期限（空欄でも可）'));
+      var due = node('input', node('label', form, '期限（空欄でも可）'));
       due.type = 'date';
       var requestId = randomId(), status = '未着手';
-      var save = node('button', body, '追加');
+      var save = node('button', form, '追加');
       save.className = 'primary';
       save.addEventListener('click', function () {
-        if (!title.value.trim()) { $('xMsg').textContent = 'タスク名を入力してください。'; return; }
+        if (!title.value.trim()) { $('taskMsg').textContent = 'タスク名を入力してください。'; return; }
+        save.disabled = true;
         taskChange('saveTask', { id: editing, requestId: requestId, title: title.value,
                                  due: due.value, status: status });
       });
@@ -621,14 +702,14 @@
           editing = t.id; status = t.status;
           title.value = t.title; due.value = t.due;
           save.textContent = '変更を保存';
-          $('sheet').scrollTop = 0;
+          form.open = true;
           title.focus();
         });
         var del = node('button', row, '削除');
         del.className = 'danger';
         del.addEventListener('click', function () {
-          ask('このタスクを削除しますか？', [t.title, '履歴には残りません。'], '削除する', openTasks, function () {
-            panel('削除中');
+          ask('このタスクを削除しますか？', [t.title, '履歴には残りません。'], '削除する', closeSheet, function () {
+            closeSheet();
             taskChange('deleteTask', { id: t.id });
           });
         });
@@ -649,37 +730,49 @@
       .getProgress(state.date);
   }
 
-  /* 追加の画面部品（Index.html と Styles.html は変更しない） */
+  /* ---- タブと追加の画面部品 ---- */
+  function openTab(name) {
+    all('[data-tab]').forEach(function (b) {
+      b.setAttribute('aria-current', String(b.getAttribute('data-tab') === name));
+    });
+    all('[data-page]').forEach(function (p) { p.hidden = p.getAttribute('data-page') !== name; });
+    window.scrollTo(0, 0);
+    if (name === 'tasks') openTasks();
+    if (name === 'settings') colorSettings();
+  }
+  function colorSettings() {
+    var box = $('colors');
+    box.textContent = '';
+    var names = state.data ? state.data.categories.slice() : [];
+    (state.data ? state.data.events : []).forEach(function (e) {
+      if (names.indexOf(e.calendar) < 0) names.push(e.calendar);
+    });
+    if (!names.length) node('p', box, 'ホームで予定を読み込むと選べます。').className = 'note';
+    names.forEach(function (name) {
+      var input = node('input', node('label', box, name));
+      input.type = 'color';
+      input.value = color(name);
+      input.addEventListener('change', function () {
+        var map = saved('ordochron.colors', {});
+        map[name] = input.value;
+        keep('ordochron.colors', map);
+        draw(); renderList();
+      });
+    });
+  }
   (function setup() {
-    function make(tag, id, parent, before) {
-      var n = document.createElement(tag);
-      n.id = id;
-      if (tag === 'button') n.type = 'button';
-      parent.insertBefore(n, before || null);
-      return n;
-    }
-    var style = make('style', 'extraStyle', document.head);
-    style.textContent = '#xBody li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}' +
-      '#xBody li>button{margin:4px 0 0}#xBody .row>button{border-left-width:1px;text-align:center}#xBody>button{width:100%}#historyOpen,#taskOpen,#xClose{width:100%;margin-top:4px}' +
-      '#xBody>button{margin-bottom:8px}#dStatus button[aria-pressed="true"]{border:2px solid var(--accent);font-weight:700}' +
-      '#progress{margin:0 0 8px;font-size:14px}';
-    make('p', 'progress', $('status').parentNode, $('status').nextSibling);
-    make('div', 'dStatus', $('detail'), $('dActions')).className = 'row';
-    var extra = make('div', 'extra', $('sheet'));
+    var extra = node('div', $('sheet'));
+    extra.id = 'extra';
     extra.hidden = true;
-    make('h2', 'xTitle', extra);
-    make('p', 'xMsg', extra).className = 'note';
-    make('div', 'xBody', extra);
-    make('button', 'xClose', extra).textContent = '閉じる';
-    var section = $('syncOpen').parentNode;
-    var task = make('button', 'taskOpen', section);
-    task.textContent = 'やることリスト';
-    task.hidden = true;
-    var history = make('button', 'historyOpen', section);
-    history.textContent = '削除の履歴';
-    history.hidden = true;
-    var tools = make('div', 'sTools', $('sync'), $('sList'));
-    tools.hidden = true;
+    node('h2', extra).id = 'xTitle';
+    var message = node('p', extra);
+    message.id = 'xMsg'; message.className = 'note';
+    node('div', extra).id = 'xBody';
+    var close = node('button', extra, '閉じる');
+    close.id = 'xClose';
+    var tools = node('div', $('sync'));
+    tools.id = 'sTools'; tools.hidden = true;
+    $('sync').insertBefore(tools, $('sList'));
     var row = node('div', tools);
     row.className = 'row';
     [['すべて選ぶ', true], ['すべて外す', false]].forEach(function (s) {
@@ -694,9 +787,21 @@
     exclude.id = 'sExclude';
     node('span', label, '外した「追加」は今後も追加しない');
     node('p', tools, 'チェックなしの場合、外した予定は次の自動同期で反映されます。').className = 'note';
-    $('xClose').addEventListener('click', closeSheet);
-    task.addEventListener('click', openTasks);
-    history.addEventListener('click', openHistory);
+    close.addEventListener('click', closeSheet);
+    $('historyOpen').addEventListener('click', openHistory);
+    $('syncAll').addEventListener('click', function () {
+      if (!state.data || !state.data.canEdit) return;
+      var send_ = $('sendNow');
+      if (!send_.hidden) send_.click();
+      $('syncOpen').click();
+    });
+    $('reload').addEventListener('click', function () { openTab('home'); load(state.date); });
+    $('switchHour').value = String(saved('ordochron.switch', 18));
+    $('switchHour').addEventListener('change', function () { keep('ordochron.switch', Number(this.value)); load(state.date); });
+    dial.addEventListener('click', tapDial);
+    all('[data-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { openTab(b.getAttribute('data-tab')); });
+    });
   })();
 
   /* ---- 読み込み ---- */
@@ -710,8 +815,9 @@
     $('overlay').hidden = true;
     $('add').hidden = true;
     $('syncOpen').hidden = true;
-    $('taskOpen').hidden = true;
     $('historyOpen').hidden = true;
+    $('syncAll').disabled = true;
+    state.next = null;
     $('progress').textContent = '';
     draw(); renderList();
     setTimeout(function () {
@@ -729,10 +835,15 @@
         $('status').textContent = notes.join('\n');
         $('add').hidden = !data.canEdit;
         $('syncOpen').hidden = !data.canEdit;
-        $('taskOpen').hidden = !data.canEdit;
+        $('syncAll').disabled = !data.canEdit;
         $('historyOpen').hidden = !data.canEdit;
         if (data.canEdit) loadProgress(request);
         draw(); renderList();
+        if (showsNext()) google.script.run.withSuccessHandler(function (next) {
+          if (request !== state.request) return;
+          state.next = next;
+          draw();
+        }).withFailureHandler(function () {}).getDayData(shiftDate(state.date, 1));
       })
       .withFailureHandler(function (error) {
         if (request !== state.request) return;
@@ -799,11 +910,12 @@
     draw();
   }, 30000);
 
-  var saved = null;
-  try { saved = localStorage.getItem('ordochron.dial'); } catch (e) {}
+  var savedDial = null;
+  try { savedDial = localStorage.getItem('ordochron.dial'); } catch (e) {}
   /* 再同期の後などに、入力中でなければ読み直す */
   window.ordoReload = function () { if ($('overlay').hidden) load(state.date); };
   state.date = nowInZone().date;
-  chooseDial(saved === '12' ? (nowInZone().min < 720 ? 'am' : 'pm') : '24', false);
+  if ($('settings').open) openTab('settings');
+  chooseDial(savedDial === '12' ? (nowInZone().min < 720 ? 'am' : 'pm') : '24', false);
   load();
 })();
