@@ -279,7 +279,8 @@
       });
     var editable = state.data.canEdit;
     $('dActions').hidden = !editable;
-    $('dNote').textContent = editable ? cautions(e) : '架空データの表示中は編集できません。';
+    $('dNote').textContent = editable ? cautions(e)
+      : state.data.stale ? '更新中のため、まだ編集できません。閉じて少し待ってください。' : '架空データの表示中は編集できません。';
     var box = $('dStatus');
     box.textContent = '';
     box.hidden = !(editable && e.category === '自習');
@@ -808,17 +809,21 @@
     send('previewTaskSync', null, $('xMsg'), function (r) { showTodo(r, false); }, SYNC_WAIT_MS);
   }
 
-  function loadProgress(request) {
+  function progressText(p) {
+    return p.total ? '自習の進捗：完了 ' + p.done + '／' + p.total + '件（進行中 ' + p.doing + '）'
+      : 'この日の自習の予定はありません。';
+  }
+  /* local を指定すると、読み込んだばかりの内容から数える（通信しない） */
+  function loadProgress(request, local) {
     google.script.run
       .withSuccessHandler(function (p) {
         if (request !== state.request) return;
-        $('progress').textContent = p.total ? '自習の進捗：完了 ' + p.done + '／' + p.total +
-          '件（進行中 ' + p.doing + '）' : 'この日の自習の予定はありません。';
+        $('progress').textContent = progressText(p);
       })
       .withFailureHandler(function (error) {
         if (request === state.request) $('progress').textContent = '進捗を読めません: ' + error.message;
       })
-      .getProgress(state.date);
+      [local ? 'localProgress' : 'getProgress'](state.date);
   }
 
   /* ---- タブと追加の画面部品 ---- */
@@ -922,6 +927,25 @@
         $('status').textContent = '応答がありません。「今日」などを押して読み直してください。';
       }
     }, WAIT_MS);
+    /* 前回の内容があれば先に表示する。最新が届くまでは編集できない。
+       保存や削除の直後（flashあり）は、変更前の内容を出さない */
+    if (!state.flash) {
+      var peek = function (day, use) {
+        google.script.run.withSuccessHandler(function (old) {
+          if (old && request === state.request && (!state.data || state.data.stale)) use(old);
+        }).peekDay(day);
+      };
+      peek(state.date, function (old) {
+        old.stale = true; old.canEdit = false;
+        state.data = old; state.tz = old.timeZone;
+        $('status').textContent = '更新中…（前回の内容を表示しています）';
+        draw(); renderList();
+      });
+      if (showsNext()) peek(shiftDate(state.date, 1), function (next) {
+        state.next = next;
+        draw();
+      });
+    }
     google.script.run
       .withSuccessHandler(function (data) {
         if (request !== state.request) return; // 古い応答は捨てる
@@ -934,7 +958,7 @@
         $('syncOpen').hidden = !data.canEdit;
         $('syncAll').disabled = !data.canEdit;
         $('historyOpen').hidden = !data.canEdit;
-        if (data.canEdit) loadProgress(request);
+        if (data.canEdit) loadProgress(request, true);
         $('todoOpen').hidden = !data.canEdit;
         draw(); renderList();
         if (showsNext()) google.script.run.withSuccessHandler(function (next) {

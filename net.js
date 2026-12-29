@@ -357,6 +357,9 @@
         return data;
       });
     }
+    // 端末に保存した内容だけを返す（通信しない）
+    if (fn === 'peekDay') return Promise.resolve(cache.days[input] ? dayData(input) : null);
+    if (fn === 'localProgress') return Promise.resolve(progress(input));
     if (fn === 'getProgress') {
       return call('getDayData', input).then(function () { return progress(input); });
     }
