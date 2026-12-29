@@ -3,7 +3,7 @@
  * 画面(app.js)の google.script.run をここで置き換える。
  */
 (function () {
-  var SCOPES = ['calendar.readonly', 'calendar.events', 'spreadsheets', 'script.scriptapp', 'script.external_request']
+  var SCOPES = ['calendar.readonly', 'calendar.events', 'spreadsheets', 'script.scriptapp', 'script.external_request', 'tasks']
     .map(function (s) { return 'https://www.googleapis.com/auth/' + s; }).join(' ');
   var $ = function (id) { return document.getElementById(id); };
   var here = location.origin + location.pathname.replace(/index\.html$/, '');
@@ -120,8 +120,9 @@
       if (op.fn === 'deleteTask' && at >= 0) list.splice(at, 1);
       if (op.fn === 'saveTask') {
         var i = op.input, old = at >= 0 ? list[at] : {};
-        var task = { id: op.target, title: i.title, due: i.due, status: i.status,
-          doneDate: i.status === '完了' ? old.doneDate || op.date : '' };
+        var task = Object.assign({ doDate: i.doDate || '', parent: '', slots: [], missed: false,
+          todayId: '', todayDone: false }, old, { id: op.target, title: i.title, due: i.due,
+          status: i.status, doneDate: i.status === '完了' ? old.doneDate || op.date : '' });
         if (at >= 0) list[at] = task; else list.push(task);
       }
     });
@@ -131,9 +132,6 @@
   function progress(date) {
     var statuses = dayData(date).events.filter(function (e) { return e.category === '自習'; })
       .map(function (e) { return e.status || '未着手'; });
-    taskList().forEach(function (t) {
-      if (t.status === '完了' ? t.doneDate === date : t.due !== '' && t.due <= date) statuses.push(t.status);
-    });
     function count(s) { return statuses.filter(function (x) { return x === s; }).length; }
     return { total: statuses.length, done: count('完了'), doing: count('進行中'), todo: count('未着手') };
   }
@@ -316,7 +314,7 @@
       });
     }
     if (fn === 'getProgress') {
-      return call('listTasks').then(function () { return progress(input); });
+      return call('getDayData', input).then(function () { return progress(input); });
     }
     if (fn === 'listTasks') {
       return api(fn, []).then(function (tasks) { cache.tasks = tasks; saveCache(); }, function (error) {

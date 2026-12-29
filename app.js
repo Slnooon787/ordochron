@@ -1,5 +1,5 @@
 (function () {
-  var SOURCE = { app: 'アプリ作成', auto: '自動生成', habit: '生活習慣', manual: '既存・手入力' };
+  var SOURCE = { app: 'アプリ作成', auto: '自動生成', habit: '生活習慣', manual: '既存・手入力', task: 'ToDo' };
   var COLORS = ['#6e1f2f', '#2f5a46', '#2f3b5c', '#8c6d2b', '#5a3a66', '#1f5c66', '#8a3b2a', '#5b5348'];
   var state = { date: '', tz: 'Asia/Tokyo', data: null, request: 0, dial: '24',
                 selected: null, requestId: '', length: 60, busy: false, attempt: 0, failed: false, flash: '' };
@@ -537,6 +537,8 @@
       if (apply) state.failed = true; // 閉じるときに読み直す
       send(apply ? 'runHabits' : 'previewHabits', habitInput, $('sMsg'), function (habits) {
         showSync({ items: result.items.concat(habits.items), notes: result.notes.concat(habits.notes) }, apply);
+        // 「すべて同期」では、項目別カレンダーの後にToDoの確認へ進む
+        $('sTodo').hidden = !state.chain;
         if (apply) state.failed = true;
         var message = $('sMsg').textContent;
         google.script.run.withSuccessHandler(function (last) {
@@ -547,6 +549,8 @@
   }
   $('syncOpen').addEventListener('click', function () {
     $('sSum').textContent = ''; $('sList').textContent = ''; $('sRun').hidden = true; $('sTools').hidden = true;
+    state.chain = false;
+    $('sTodo').hidden = true;
     show('sync');
     sync('previewSync');
   });
@@ -670,45 +674,83 @@
       $('taskMsg').textContent = tasks.length ? '' : 'タスクはありません。';
       var form = node('details', body);
       node('summary', form, '＋ タスクを追加');
-      var title = node('input', node('label', form, 'タスク名'));
+      function field(label, type) {
+        var input = node('input', node('label', form, label));
+        input.type = type;
+        return input;
+      }
+      var title = field('タスク名', 'text');
       title.maxLength = 300;
-      var due = node('input', node('label', form, '期限（空欄でも可）'));
-      due.type = 'date';
+      var due = field('期限日', 'date'), doDate = field('実施日（空欄なら自動）', 'date');
+      var start = field('開始時刻（任意）', 'time'), end = field('終了時刻（任意）', 'time');
       var requestId = randomId(), status = '未着手';
       var save = node('button', form, '追加');
       save.className = 'primary';
       save.addEventListener('click', function () {
-        if (!title.value.trim()) { $('taskMsg').textContent = 'タスク名を入力してください。'; return; }
+        var message = !title.value.trim() ? 'タスク名を入力してください。'
+          : !start.value !== !end.value ? '開始と終了の両方を入力してください。'
+          : start.value && !doDate.value ? '時刻を指定する時は実施日も入力してください。'
+          : start.value && end.value <= start.value ? '終了は開始より後にしてください。' : '';
+        if (message) { $('taskMsg').textContent = message; return; }
         save.disabled = true;
-        taskChange('saveTask', { id: editing, requestId: requestId, title: title.value,
-                                 due: due.value, status: status });
+        taskChange('saveTask', { id: editing, requestId: requestId, title: title.value, due: due.value,
+          doDate: doDate.value, start: start.value, end: end.value, status: status });
       });
-      var list = node('ul', body);
+
+      /* 親の下にサブタスクを並べる */
       tasks.sort(function (a, b) {
         return (a.status === '完了') - (b.status === '完了') || (a.due || '9999').localeCompare(b.due || '9999');
-      }).forEach(function (t) {
+      });
+      var ids = tasks.map(function (t) { return t.id; });
+      var ordered = [];
+      tasks.filter(function (t) { return ids.indexOf(t.parent) < 0; }).forEach(function (p) {
+        ordered.push(p);
+        tasks.forEach(function (c) { if (c.parent === p.id) ordered.push(c); });
+      });
+      var parents = tasks.map(function (t) { return t.parent; });
+      var list = node('ul', body);
+      ordered.forEach(function (t) {
         var li = node('li', list);
-        node('span', li, t.title);
-        node('small', li, t.due ? '期限 ' + t.due : '期限なし');
+        if (ids.indexOf(t.parent) >= 0) li.className = 'sub';
+        var done = t.status === '完了';
+        node('span', li, (done ? '✓ ' : '') + t.title);
+        node('small', li, [t.due ? '期限 ' + t.due : '期限なし',
+          t.doDate ? '実施日 ' + t.doDate : ''].filter(Boolean).join(' ・ '));
+        (t.slots || []).forEach(function (line) { node('small', li, '予定 ' + line); });
+        if (t.missed) node('small', li, '予定の時間を過ぎて未完了です。').className = 'error';
         var row = node('div', li);
         row.className = 'row';
-        var select = node('select', row);
-        ['未着手', '進行中', '完了'].forEach(function (v) { node('option', select, v).value = v; });
-        select.value = t.status;
-        select.addEventListener('change', function () {
-          taskChange('saveTask', { id: t.id, title: t.title, due: t.due, status: select.value });
+        function action(text, run_) {
+          var b = node('button', row, text);
+          b.addEventListener('click', function () { b.disabled = true; run_(b); });
+          return b;
+        }
+        function put(value) {
+          taskChange('saveTask', { id: t.id, title: t.title, due: t.due, status: value });
+        }
+        if (!done && t.todayId && !t.todayDone) action('今日の分 完了', function () {
+          taskChange('setEventStatus', { id: t.todayId, status: '完了' });
         });
-        node('button', row, '編集').addEventListener('click', function () {
+        if (t.todayDone && !done) node('small', li, '今日の分は完了しました。');
+        if (!done && t.missed) action('別の日へ', function () { taskChange('rescheduleTask', { id: t.id }); });
+        action(done ? '未完了に戻す' : 'タスク完了', function () { put(done ? '未着手' : '完了'); });
+        var tools = node('div', li);
+        tools.className = 'row';
+        node('button', tools, '編集').addEventListener('click', function () {
           editing = t.id; status = t.status;
-          title.value = t.title; due.value = t.due;
+          title.value = t.title; due.value = t.due; doDate.value = t.doDate || '';
+          start.value = end.value = '';
           save.textContent = '変更を保存';
           form.open = true;
           title.focus();
         });
-        var del = node('button', row, '削除');
+        var del = node('button', tools, '削除');
         del.className = 'danger';
         del.addEventListener('click', function () {
-          ask('このタスクを削除しますか？', [t.title, '履歴には残りません。'], '削除する', closeSheet, function () {
+          var lines = [t.title, 'Google ToDoからも削除します。'];
+          if (parents.indexOf(t.id) >= 0) lines.push('サブタスクも削除されます。');
+          lines.push('時間割の予定は、次のToDo同期で確認してから消します。');
+          ask('このタスクを削除しますか？', lines, '削除する', closeSheet, function () {
             closeSheet();
             taskChange('deleteTask', { id: t.id });
           });
@@ -717,12 +759,61 @@
     });
   }
 
+  /* ---- ToDoとの同期 ---- */
+  var TODO_ACTIONS = { create: '時間割に追加', auto: '空き時間に追加', move: '時刻を変更', line: '詳細欄に反映',
+    conflict: '両方で変更', unline: '詳細欄の行を削除', delete: '時間割から削除', hold: '保留',
+    rename: '名前をToDoへ', retitle: '名前を時間割へ', newtask: 'ToDoに追加', error: '失敗' };
+  function showTodo(result, done) {
+    var body = panel('ToDoとの同期');
+    var picks = [];
+    $('xMsg').textContent = !result.items.length ? (done ? '反映する内容はありませんでした。' : '変更はありません。')
+      : done ? '次の内容を反映しました。' : 'まだ何も書き込んでいません。チェックした内容を反映します。';
+    var list = node('ul', body);
+    result.items.forEach(function (i) {
+      var li = node('li', list);
+      var text = '【' + TODO_ACTIONS[i.action] + '】' + i.when + ' ' + i.title + (i.reason ? '：' + i.reason : '');
+      if (done || i.action === 'hold') { node('span', li, text); return; }
+      var label = node('label', li);
+      label.className = 'check';
+      var box = node('input', label);
+      box.type = 'checkbox';
+      box.checked = !i.confirm && !i.skipped;
+      node('span', label, text);
+      var choice = null;
+      if (i.action === 'conflict') {
+        choice = node('select', li);
+        node('option', choice, 'ToDoの時刻にする').value = 'todo';
+        node('option', choice, '時間割の時刻にする').value = 'cal';
+      }
+      picks.push({ item: i, box: box, choice: choice });
+    });
+    if (done) return;
+    var go = node('button', body, 'この内容で反映する');
+    go.className = 'primary';
+    go.addEventListener('click', function () {
+      var input = { approve: {}, skip: [] };
+      picks.forEach(function (p) {
+        if (p.item.confirm) { if (p.box.checked) input.approve[p.item.id] = p.choice ? p.choice.value : true; }
+        else if (!p.box.checked) input.skip.push(p.item.id);
+      });
+      panel('ToDoとの同期');
+      send('runTaskSync', input, $('xMsg'), function (r) {
+        state.dirty = true;
+        showTodo(r, true);
+      }, SYNC_WAIT_MS);
+    });
+  }
+  function openTodoSync() {
+    panel('ToDoとの同期');
+    send('previewTaskSync', null, $('xMsg'), function (r) { showTodo(r, false); }, SYNC_WAIT_MS);
+  }
+
   function loadProgress(request) {
     google.script.run
       .withSuccessHandler(function (p) {
         if (request !== state.request) return;
         $('progress').textContent = p.total ? '自習の進捗：完了 ' + p.done + '／' + p.total +
-          '件（進行中 ' + p.doing + '）' : '自習の予定・タスクはありません。';
+          '件（進行中 ' + p.doing + '）' : 'この日の自習の予定はありません。';
       })
       .withFailureHandler(function (error) {
         if (request === state.request) $('progress').textContent = '進捗を読めません: ' + error.message;
@@ -794,7 +885,12 @@
       var send_ = $('sendNow');
       if (!send_.hidden) send_.click();
       $('syncOpen').click();
+      state.chain = true;
     });
+    $('todoOpen').addEventListener('click', openTodoSync);
+    var next = node('button', $('sync'), '次へ：ToDoとの同期');
+    next.id = 'sTodo'; next.hidden = true;
+    next.addEventListener('click', openTodoSync);
     $('reload').addEventListener('click', function () { openTab('home'); load(state.date); });
     $('switchHour').value = String(saved('ordochron.switch', 18));
     $('switchHour').addEventListener('change', function () { keep('ordochron.switch', Number(this.value)); load(state.date); });
@@ -816,6 +912,7 @@
     $('add').hidden = true;
     $('syncOpen').hidden = true;
     $('historyOpen').hidden = true;
+    $('todoOpen').hidden = true;
     $('syncAll').disabled = true;
     state.next = null;
     $('progress').textContent = '';
@@ -838,6 +935,7 @@
         $('syncAll').disabled = !data.canEdit;
         $('historyOpen').hidden = !data.canEdit;
         if (data.canEdit) loadProgress(request);
+        $('todoOpen').hidden = !data.canEdit;
         draw(); renderList();
         if (showsNext()) google.script.run.withSuccessHandler(function (next) {
           if (request !== state.request) return;

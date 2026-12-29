@@ -79,6 +79,9 @@
   #taskBody li > span, #taskBody li > small { display:block; }
   #taskBody .row > button { border-left-width:1px; text-align:center; }
   #xBody > button { width:100%; margin-bottom:8px; }
+  #taskBody li.sub { margin-left:24px; }
+  #taskBody small.error { color:var(--danger); }
+  #xBody select, #sTodo { width:100%; margin-bottom:6px; }
   #dStatus button[aria-pressed="true"] { border:2px solid var(--accent); font-weight:700; }
   input[type=color] { padding:4px; height:44px; }
 </style>
@@ -112,7 +115,7 @@
       <ul id="list"></ul>
     </div>
     <div data-page="tasks" hidden>
-      <h2>やること（自習）</h2>
+      <h2>やること（マイタスク）</h2>
       <p id="taskMsg" class="note" role="status"></p>
       <div id="taskBody"></div>
     </div>
@@ -122,7 +125,7 @@
         <button id="syncOpen" type="button" hidden>項目別カレンダーから同期</button></div>
       <div class="card"><p class="note">時間割の予定を読み直す</p><button id="reload" type="button">読み直す</button></div>
       <div class="card"><p class="note">ウィジェット（Scriptableを開いて読み直す）</p><a class="button" href="scriptable:///run/OrdoChron">開く</a></div>
-      <div class="card"><p class="note">Google ToDoとの同期は次の段階で追加します。</p></div>
+      <div class="card"><p class="note">Google ToDo（マイタスク）と時間割を合わせる</p><button id="todoOpen" type="button" hidden>ToDoと同期</button></div>
       <div class="card"><button id="historyOpen" type="button" hidden>削除の履歴</button></div>
     </div>
     <div data-page="settings" hidden>
