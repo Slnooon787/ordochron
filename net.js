@@ -39,11 +39,54 @@
     return t && t[1] > Date.now() + 30000 ? t[0] : '';
   }
   function online() { return navigator.onLine !== false; }
-  function ready() { return online() && !!token() && !!store('ordo.deploy'); }
+  function loggedOn() { return !!(token() || store('ordo.refresh')); }
+  function ready() { return online() && loggedOn() && !!store('ordo.deploy'); }
   function offlineError(message) { var e = new Error(message); e.offline = true; return e; }
 
-  function api(fn, args) {
+  /* ---- 長く使うログイン（更新用の情報を端末に保存する） ---- */
+  function saveToken(value, seconds) {
+    writeJson('ordo.token', [value, Date.now() + Number(seconds || 3600) * 1000]);
+  }
+  function tokenRequest(params) {
+    params.client_id = store('ordo.client');
+    params.client_secret = store('ordo.secret');
+    return fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams(params) })
+      .then(function (res) {
+        if (res.status >= 500 || res.status === 429) throw offlineError('Googleが混み合っています。後で送ります。');
+        return res.json();
+      }, function () { throw offlineError('通信できません。'); });
+  }
+  var renewing = null;
+  function renew() {
+    if (!renewing) {
+      renewing = tokenRequest({ grant_type: 'refresh_token', refresh_token: store('ordo.refresh') }).then(function (r) {
+        renewing = null;
+        if (r.access_token) { saveToken(r.access_token, r.expires_in); renderBar(); return; }
+        if (r.error === 'invalid_grant') {
+          store('ordo.refresh', null);
+          renderBar();
+          throw offlineError('ログインが切れました。もう一度ログインしてください。');
+        }
+        throw offlineError('ログインの更新に失敗しました。設定のシークレットを確認してください。（' + r.error + '）');
+      }, function (e) { renewing = null; throw e; });
+    }
+    return renewing;
+  }
+  /* 認可コードを、ログイン情報に交換する。ポップアップと画面移動で戻り先の指定が違う */
+  function exchange(code, redirects) {
+    say('ログイン中…');
+    return tokenRequest({ grant_type: 'authorization_code', code: code, redirect_uri: redirects[0] }).then(function (r) {
+      if (r.error === 'redirect_uri_mismatch' && redirects.length > 1) return exchange(code, redirects.slice(1));
+      if (!r.access_token) throw new Error(r.error_description || r.error);
+      if (r.refresh_token) store('ordo.refresh', r.refresh_token);
+      loggedIn(r.access_token, r.expires_in);
+      if (!r.refresh_token) say('長く使うログインにできませんでした。「画面移動でログイン」を押してください。');
+    }).catch(function (e) { say('ログイン失敗: ' + e.message); });
+  }
+
+  function api(fn, args, retried) {
     if (!ready()) return Promise.reject(offlineError('オンラインでログインしている時だけ使えます。'));
+    if (!token()) return renew().then(function () { return api(fn, args, retried); });
     return fetch('https://script.googleapis.com/v1/scripts/' + encodeURIComponent(store('ordo.deploy')) + ':run', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' },
@@ -51,6 +94,7 @@
     }).then(function (res) {
       if (res.status === 401) {
         store('ordo.token', null);
+        if (store('ordo.refresh') && !retried) return api(fn, args, true);
         renderBar();
         throw offlineError('ログインが切れました。もう一度ログインしてください。');
       }
@@ -309,7 +353,7 @@
         if (!error.offline) throw error;
         var data = dayData(input);
         data.warnings = data.warnings.concat(!online() ? 'オフラインです。端末の保存内容を表示しています。'
-          : !token() ? 'ログインすると最新の予定を表示します。' : error.message);
+          : !loggedOn() ? 'ログインすると最新の予定を表示します。' : error.message);
         return data;
       });
     }
@@ -378,9 +422,10 @@
   }
   function renderBar() {
     if (!$('netState')) return;
-    $('netState').textContent = (!online() ? 'オフライン' : token() ? 'ログイン中' : '未ログイン') +
+    $('netState').textContent = (!online() ? 'オフライン' : loggedOn() ? 'ログイン中' : '未ログイン') +
       (queue.length ? ' ・ 未送信 ' + queue.length + '件' : '');
-    $('login').hidden = !!token();
+    // シークレットを設定したら、長く使うログインができるまでボタンを出す
+    $('login').hidden = store('ordo.secret') ? !!store('ordo.refresh') : !!token();
     $('sendNow').hidden = !(queue.length && ready());
     var list = $('conflicts');
     list.textContent = '';
@@ -410,7 +455,7 @@
 
   /* ---- ログイン ---- */
   function loggedIn(value, seconds) {
-    writeJson('ordo.token', [value, Date.now() + Number(seconds || 3600) * 1000]);
+    saveToken(value, seconds);
     say('');
     renderBar();
     prefetched = false;
@@ -424,18 +469,32 @@
   function popupLogin() {
     if (!clientId()) return;
     if (!window.google.accounts) { say('Googleの部品を読み込めていません。通信を確認して開き直してください。'); return; }
+    var failed = function (e) { say('ログイン失敗: ' + e.type + '（設定内の「画面移動でログイン」も試せます）'); };
+    if (store('ordo.secret')) {
+      window.google.accounts.oauth2.initCodeClient({
+        client_id: clientId(), scope: SCOPES, ux_mode: 'popup',
+        callback: function (r) { if (r.code) exchange(r.code, [location.origin, 'postmessage']); else say('ログイン失敗: ' + r.error); },
+        error_callback: failed
+      }).requestCode();
+      return;
+    }
     window.google.accounts.oauth2.initTokenClient({
       client_id: clientId(), scope: SCOPES,
       callback: function (r) { if (r.access_token) loggedIn(r.access_token, r.expires_in); else say('ログイン失敗: ' + r.error); },
-      error_callback: function (e) { say('ログイン失敗: ' + e.type + '（設定内の「画面移動でログイン」も試せます）'); }
+      error_callback: failed
     }).requestAccessToken();
   }
   function redirectLogin() {
     if (!clientId()) return;
     var state = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16); }).join('');
     store('ordo.state', state);
-    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-      client_id: clientId(), redirect_uri: here, response_type: 'token', scope: SCOPES, state: state });
+    var params = { client_id: clientId(), redirect_uri: here, response_type: 'token', scope: SCOPES, state: state };
+    if (store('ordo.secret')) {
+      params.response_type = 'code';
+      params.access_type = 'offline';
+      params.prompt = 'consent';
+    }
+    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams(params);
   }
 
   /* GIS の部品は後から読み込む（オフラインで画面が止まらないように） */
@@ -449,6 +508,15 @@
 
   var hash = new URLSearchParams(location.hash.slice(1));
   var returned = '';
+  var search = new URLSearchParams(location.search);
+  var code = '';
+  if (search.has('state') && (search.has('code') || search.has('error'))) {
+    history.replaceState(null, '', location.pathname);
+    if (search.get('state') !== store('ordo.state')) returned = 'ログイン失敗: 確認用の値が一致しません。';
+    else if (search.has('error')) returned = 'ログイン失敗: ' + search.get('error');
+    else code = search.get('code');
+    store('ordo.state', null);
+  }
   if (hash.has('access_token') || hash.has('error')) {
     history.replaceState(null, '', location.pathname);
     if (hash.get('state') !== store('ordo.state')) returned = 'ログイン失敗: 確認用の値が一致しません。';
@@ -459,10 +527,14 @@
 
   $('client').value = store('ordo.client');
   $('deploy').value = store('ordo.deploy');
+  $('secret').value = store('ordo.secret');
   $('settings').open = !store('ordo.client') || !store('ordo.deploy');
   $('saveSettings').onclick = function () {
     store('ordo.client', $('client').value.trim());
     store('ordo.deploy', $('deploy').value.trim());
+    var secret = $('secret').value.trim();
+    if (secret !== store('ordo.secret')) store('ordo.refresh', null);
+    store('ordo.secret', secret || null);
     say('設定を保存しました。');
     $('settings').open = false;
     renderBar();
@@ -475,11 +547,12 @@
     if (!confirm(warn + '端末の保存内容とログイン情報を消しますか？（カレンダーは消えません）')) return;
     cache = { days: {}, tasks: [], meta: null };
     queue = [];
-    ['ordo.cache', 'ordo.queue', 'ordo.token'].forEach(function (k) { store(k, null); });
+    ['ordo.cache', 'ordo.queue', 'ordo.token', 'ordo.refresh', 'ordo.secret'].forEach(function (k) { store(k, null); });
     location.reload();
   };
   say(returned);
   renderBar();
+  if (code) setTimeout(function () { exchange(code, [here]); }, 0); // 画面の準備ができてから
   loadGis();
   window.addEventListener('online', function () { loadGis(); renderBar(); syncNow(); });
   window.addEventListener('offline', renderBar);
